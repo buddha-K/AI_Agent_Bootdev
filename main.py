@@ -1,6 +1,9 @@
 import os
 from dotenv import load_dotenv
 import argparse
+from prompts import system_prompt
+from call_functions import available_functions
+import json
 
 
 load_dotenv()
@@ -16,7 +19,6 @@ parser.add_argument("--verbose", action="store_true", help="Enable verbose outpu
 parser.add_argument("user_prompt", type=str, help="User prompt")
 args = parser.parse_args()
 
-# Now we can access `args.user_prompt`
 
 client = OpenAI(
     base_url="https://openrouter.ai/api/v1",
@@ -24,12 +26,14 @@ client = OpenAI(
 )
 
 messages = [
+    {"role": "system", "content": system_prompt},
     {"role": "user", "content": args.user_prompt},
 ]
 
 response = client.chat.completions.create(
     model="openrouter/free",
     messages=messages,
+    tools=available_functions,
 )
 
 
@@ -45,7 +49,13 @@ if args.verbose:
     print(f"Response tokens: {response_tokens}")
 
 
-print(response.choices[0].message.content)
+message = response.choices[0].message
+if message.tool_calls:
+    for tool_call in message.tool_calls:
+        function_args = json.loads(tool_call.function.arguments or "{}")
+        print(f"Calling function: {tool_call.function.name}({function_args})")
+else:
+    print(message.content)
 
 
 def main():
