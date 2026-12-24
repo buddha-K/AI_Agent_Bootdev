@@ -3,7 +3,8 @@ from dotenv import load_dotenv
 import argparse
 from prompts import system_prompt
 from call_functions import available_functions
-import json
+from call_functions import call_function
+import sys
 
 
 load_dotenv()
@@ -36,31 +37,51 @@ response = client.chat.completions.create(
     tools=available_functions,
 )
 
+def response_func():
+    response = client.chat.completions.create(
+        model="openrouter/free",
+        messages=messages,
+        tools=available_functions,
+    )
+    return response
 
-if response.usage is not None:
-    prompt_tokens = response.usage.prompt_tokens
-    response_tokens = response.usage.completion_tokens
+for _ in range(20):
+    response = response_func()
+
+    if response.usage is not None:
+        prompt_tokens = response.usage.prompt_tokens
+        response_tokens = response.usage.completion_tokens
+    else:
+        raise RuntimeError("failed API request")
+
+    if args.verbose:
+        print(f"User prompt: {args.user_prompt}")
+        print(f"Prompt tokens: {prompt_tokens}")
+        print(f"Response tokens: {response_tokens}")
+
+    message = response.choices[0].message
+    messages.append(message)
+    if message.tool_calls:
+        for tool_call in message.tool_calls:
+            result_message = call_function(tool_call)
+            if not result_message["content"]:
+                raise Exception("Empty result")
+            if args.verbose:
+                print(f"-> {result_message['content']}")
+            messages.append(result_message)
+    else:
+        print(message.content)
+        break
+
 else:
-    raise RuntimeError("failed API request")
-
-if args.verbose:
-    print(f"User prompt: {args.user_prompt}")
-    print(f"Prompt tokens: {prompt_tokens}")
-    print(f"Response tokens: {response_tokens}")
+    print("Exceeded the request's limit")
+    sys.exit(1)
 
 
-message = response.choices[0].message
-if message.tool_calls:
-    for tool_call in message.tool_calls:
-        function_args = json.loads(tool_call.function.arguments or "{}")
-        print(f"Calling function: {tool_call.function.name}({function_args})")
-else:
-    print(message.content)
 
 
 def main():
     print("Hello from ai-agent!")
-
 
 if __name__ == "__main__":
     main()
